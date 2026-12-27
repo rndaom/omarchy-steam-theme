@@ -17,9 +17,9 @@ Steam in the colors, corners and font of your Omarchy theme. Switch themes while
 
 ## What it covers
 
-- **The client:** library, downloads, friends, settings, dialogs, menus and Big Picture.
-- **Valve's pages:** the store, community, Workshop and support.
-- **Left alone:** game artwork, sign-in and checkout pages, the updater and the in-game performance overlay.
+- **The client:** library, downloads, friends, settings, dialogs, menus, Big Picture, the sign-in window, the startup splash and the updater.
+- **Valve's pages:** the store, community, Workshop, support, sign-in and checkout.
+- **Left alone:** game artwork and the in-game performance overlay.
 
 <table>
   <tr>
@@ -64,10 +64,15 @@ omarchy plugin disable rndaom.steam-theme
 - `steam-theme` replaces the stylesheets in `~/.local/share/Steam/steamui/css`. Every color, corner radius and typeface becomes a variable with Steam's own value as the fallback, so nothing depends on Steam's class names. Steam checks the size of its files at startup, so each replaced file keeps its size. A file is only replaced while it matches Steam's install manifest, and the original is kept in `steamui/omarchy/`.
 - `steam.css.tpl` holds the variables, filled in from the current theme. A theme switch rewrites only that file.
 - `client.js` runs in Steam's client and loads the new colors into the open windows.
-- `pages/` is an extension for Steam's built-in browser, which restyles Valve's pages as they load. It can only reach Valve's sites, and it opens no debugging port.
+- `pages/` is an extension for Steam's built-in browser, which restyles Valve's pages as they load. It can only reach Valve's sites, it changes only how they look, and it opens no debugging port.
+- `Updater.qml` covers the two windows Steam draws without a stylesheet, the updater and the startup splash, with a live picture of them in the theme's colors, made by `updater.frag`. Clicks go through to Steam's window.
 - `omarchy-steam-theme.path`, a systemd user unit that lasts until you log out, watches for theme switches, Steam updates and the plugin being turned off. It runs a copy of the plugin kept in `~/.local/state/omarchy/steam-theme`, so Steam's files can still be put back after the plugin's folder is deleted.
 
-After changing the rewriting, raise `FORMAT` in `steam-theme` and the version in `pages/manifest.json`, so existing copies are made again.
+After changing the rewriting, raise `FORMAT` in `steam-theme` and the version in `pages/manifest.json`, so existing copies are made again. After changing `updater.frag`, compile it:
+
+```bash
+/usr/lib/qt6/bin/qsb --glsl "300 es,120,150" -o updater.frag.qsb updater.frag
+```
 
 ## Tests
 

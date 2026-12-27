@@ -10,6 +10,8 @@ Item {
   onLookChanged: settle.restart()
   Component.onCompleted: settle.restart()
 
+  Updater {}
+
   Timer {
     id: settle
     interval: 500
