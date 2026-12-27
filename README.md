@@ -1,8 +1,40 @@
-# Steam theme for Omarchy
+<p align="center">
+  <img src="assets/header.webp" width="100%" alt="Steam theme for Omarchy">
+</p>
 
-Steam in the colors, corners and font of your Omarchy theme. It follows every theme switch while Steam is open.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#before-you-install">Before you install</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="https://github.com/rndaom/omarchy-steam-theme/releases/latest">Video with sound</a>
+</p>
 
-It covers the library, downloads, friends, settings, dialogs, menus and Big Picture, and the store, community and support pages. Sign-in and checkout pages are left alone, and so are game artwork, the updater and the in-game performance overlay.
+Steam in the colors, corners and font of your Omarchy theme. Switch themes while Steam is open and it changes with the rest of the desktop, in light and dark themes alike.
+
+<p align="center">
+  <img src="assets/promo.webp" width="960" alt="Steam changing color as the Omarchy theme changes">
+</p>
+
+## What it covers
+
+- **The client:** library, downloads, friends, settings, dialogs, menus and Big Picture.
+- **Valve's pages:** the store, community, Workshop and support.
+- **Left alone:** game artwork, sign-in and checkout pages, the updater and the in-game performance overlay.
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/library.webp" alt="Steam library in Tokyo Night"><br><b>Library</b> · Tokyo Night</td>
+    <td width="50%"><img src="assets/store.webp" alt="Steam store page in Afterglow"><br><b>Store</b> · Afterglow</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/workshop.webp" alt="Steam Workshop in Nord"><br><b>Workshop</b> · Nord</td>
+    <td width="50%"><img src="assets/settings.webp" alt="Steam settings in Gruvbox"><br><b>Settings</b> · Gruvbox</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/library-light.webp" alt="Steam library in Catppuccin Latte"><br><b>Library</b> · Catppuccin Latte</td>
+    <td width="50%"><img src="assets/store-dark.webp" alt="Steam store page in Matte Black"><br><b>Store</b> · Matte Black</td>
+  </tr>
+</table>
 
 ## Before you install
 
@@ -10,19 +42,21 @@ It covers the library, downloads, friends, settings, dialogs, menus and Big Pict
 - A Steam update can break the theme until the plugin is updated. Turning the plugin off puts Steam's own files back.
 - It doesn't work together with another Steam theme. If one is installed, the client is left as it is.
 
-## Setup
+## Install
 
 ```bash
 omarchy plugin add https://github.com/rndaom/omarchy-steam-theme.git --enable
 ```
 
-Restart Steam once afterwards. To turn it off, run this and restart Steam again:
+Restart Steam once afterwards.
+
+To turn it off, run this and restart Steam again. Steam's own files are put back.
 
 ```bash
 omarchy plugin disable rndaom.steam-theme
 ```
 
-`omarchy plugin remove rndaom.steam-theme` puts Steam's files back too.
+`omarchy plugin remove rndaom.steam-theme` puts them back too.
 
 ## How it works
 
@@ -40,3 +74,7 @@ After changing the rewriting, raise `FORMAT` in `steam-theme` and the version in
 ```bash
 test/run.sh
 ```
+
+## License
+
+[MIT](LICENSE). Game artwork and wallpapers in the screenshots belong to their owners.
