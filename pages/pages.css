@@ -22,6 +22,21 @@ body.v6[class*="help"], body.v6:has(.help_wizard_button),
 :is(.game_hover_box, .hover_box) .hover_review_summary { background: var(--om-n14) !important; }
 .hover_arrow_left, .hover_arrow_right, .emoticon_hover_arrow { visibility: hidden !important; }
 
+/* The Workshop's front page draws each game as a folder with a ribbon. A flat
+   card instead: its latest item, the game's logo, and how many items it has. */
+.workshopAppsRow { background: none !important; border-bottom: 0 !important; }
+.workshopAppsRow .app { height: 188px; overflow: hidden; background: var(--om-n8) !important; border-radius: var(--om-radius); box-shadow: inset 0 0 0 1px var(--om-n18); }
+.workshopAppsRow .app:hover { box-shadow: inset 0 0 0 1px var(--om-accent); }
+.workshopAppsRow .appItem { inset: 1px 1px auto; }
+.workshopAppsRow .itemPreviewHolder { display: block; width: 100%; height: 112px; }
+.workshopAppsRow :is(.appCover, .appCoverHover) { inset: 113px 1px 1px; width: auto; height: auto; background: none !important; }
+.workshopAppsRow .app .appInfo { position: static; width: auto; margin: 0; padding: 9px 8px 0; text-align: center; transform: none; }
+.workshopAppsRow .appLogo { width: 104px; height: 39px; padding: 0; border-radius: var(--om-radius); }
+.workshopAppsRow .appNumItems { padding-top: 6px; color: var(--om-n82) !important; }
+.workshopAppsRow .appNew { top: 8px; inset-inline-start: 8px; }
+.workshopAppsRow .appNew img { display: none; }
+.workshopAppsRow .appNew::after { content: "NEW"; display: block; padding: 2px 6px; border-radius: var(--om-radius); background: var(--om-accent); color: var(--om-accent-on); font-size: 10px; line-height: 14px; }
+
 /* Small light or blue icons: gray, and dark in a light theme. */
 .category_icon, .platform_img, .ico16, .forum_topic_icon, .reward_btn_icon, .appHubIconHolder, .filterselect_arrow, .searchAppImage,
 img:is([src*="/images/skin_1/"], [src*="searchbox_workshop_submit"], [src*="/images/v5/"], [src*="/images/v6/ico"], [src*="/images/ico/"]) {
@@ -40,6 +55,7 @@ img:is([src*="icon_thumbs"], [src*="/userreviews/"]) { filter: grayscale(var(--o
 
 /* Text too close to what it is on once both are the theme's. */
 [class*="btn_green"], [class*="btn_green"] > span { color: var(--om-n100) !important; }
+.workshop_apps_paging_controls .active { color: var(--om-n100) !important; box-shadow: 0 1px var(--om-accent); }
 .apphub_CardContentMoreLink { color: var(--om-n64) !important; }
 .package_contents, .package_contents *, .bundle_label_tooltip { color: var(--om-n100) !important; }
 .home_seasonal_banner_button { color: var(--om-n100) !important; }
