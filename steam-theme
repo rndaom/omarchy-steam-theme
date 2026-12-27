@@ -1,0 +1,705 @@
+#!/usr/bin/python3
+
+# Themes the Steam client from the current Omarchy theme.
+#
+#   steam-theme start    theme Steam now, and keep it themed
+#   steam-theme sync     what the watcher runs: theme it again, or stop if the
+#                        plugin has been turned off or removed
+#   steam-theme stop     put Steam's own files back
+#
+# Steam draws its client from the stylesheets in steamui/css. Each one is
+# replaced by a stub importing a copy whose colors, corners and fonts read
+# Omarchy's variables, with Steam's own value as the fallback, so nothing
+# depends on Steam's class names, which change with its updates. The variables
+# live in one small file, the only one a theme switch rewrites.
+#
+# The store and community pages come from Valve's servers, so those are themed
+# as they load, by a small extension Steam's browser is started with. It can only
+# reach Valve's own sites.
+#
+# Steam checks the size of its files at startup and downloads those that
+# differ, so everything replaced is padded to its original size.
+import fcntl, json, math, os, re, shutil, subprocess, sys, zlib
+from pathlib import Path
+
+HOME = Path.home()
+STEAM = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "Steam"
+UI = STEAM / "steamui"
+CSS = UI / "css"
+ORIGINALS = UI / "omarchy"
+PAGES = STEAM / "omarchy"
+CONFIG = HOME / ".config/omarchy"
+CURRENT = HOME / ".local/state/omarchy/current"
+
+PLUGIN = "rndaom.steam-theme"
+UNIT = "omarchy-steam-theme"
+HERE = Path(__file__).resolve().parent
+# The watcher runs a copy, which is still there to put Steam's files back once
+# the plugin's folder is gone.
+COPY = HOME / ".local/state/omarchy/steam-theme"
+FILES = ("steam-theme", "steam.css.tpl", "client.js", "pages")
+
+# Bump when the rewriting below changes, so existing copies are made again, and
+# the version in pages/manifest.json for the pages' copies.
+FORMAT = 1
+STUB = '@import"omarchy~'
+BROWSER = 'steamwebhelper "$@"'
+BROWSER_FLAG = " --load-extension=../omarchy"
+INDEX_PATCH = '<link rel="stylesheet" href="/css/omarchy.css"><script src="/omarchy.js"></script>'
+
+# Lightness of Steam's grays (OKLab), and how far each sits from the theme's
+# background to its foreground. Steam's page, sidebar and header shades all
+# land on the background: Omarchy separates surfaces with lines, not shades.
+RAMP = [(0.0, 0), (0.235, 0), (0.27, 4), (0.32, 8), (0.385, 14), (0.43, 20),
+        (0.54, 42), (0.657, 64), (0.793, 82), (0.90, 97), (0.93, 100), (1.0, 100)]
+HUES = [(18, "red"), (42, "red"), (78, "orange"), (112, "yellow"), (165, "green"),
+        (195, "cyan"), (285, "accent"), (345, "magenta"), (361, "red")]
+NAMED = {"white": "#ffffff", "black": "#000000", "gray": "#808080", "grey": "#808080", "red": "#ff0000",
+         "green": "#008000", "blue": "#0000ff", "yellow": "#ffff00", "orange": "#ffa500",
+         "silver": "#c0c0c0", "darkgray": "#a9a9a9", "lightgray": "#d3d3d3", "dimgray": "#696969", "dodgerblue": "#1e90ff", "wheat": "#f5deb3",
+         "hotpink": "#ff69b4", "pink": "#ffc0cb", "darkblue": "#00008b", "lightgrey": "#d3d3d3", "lightgoldenrodyellow": "#fafad2"}
+
+# Colors Steam writes into its drawings instead of its stylesheets.
+DRAWN = ["white", "#fff", "#ffffff", "#eeeeee", "#e0e1e6", "#dcdedf", "#d9d9d9", "#ccd8e3", "#bdccdb", "#b8bcbf", "#aaaaaa",
+         "#8b929a", "#3d4450", "#0e141b", "#080d12", "black", "#000000", "#1a9fff", "#59bf40", "#ffc82c", "#fc1010", "#d94126", "red", "#ffd55f"]
+
+ACCENTS = ("accent", "red", "orange", "yellow", "green", "cyan", "magenta")
+
+COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\([^()]*\)|\bhsla?\([^()]*\)|(?<![\w.#-])(?:" + "|".join(NAMED) + r")(?![\w-])")
+OPAQUE = re.compile(r"\\.|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|url\([^)\"']*\)|@(?:font-face|property)[^{]*\{[^{}]*\}", re.S)
+COMMENT = re.compile(r"(\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')|/\*.*?\*/", re.S)
+DECLARATION = re.compile(r"(?<=[{;}])(\s*)(-{0,2}[a-zA-Z_][\w-]*)(\s*:\s*)([^;{}]+)(?=[;}])")
+# What stands between two braces: declarations, and a selector when a nested
+# rule follows. Only the closing brace ends a declaration, never the opening one.
+SEGMENT = re.compile(r"[{}][^{}]*(?:(?=\{)|(?=\})|$)")
+RADIUS = re.compile(r"(?<![\w.%-])(\d*\.?\d+)px\b")
+
+
+def linear(value):
+  return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def parse_hex(text):
+  digits = text[1:]
+  if len(digits) in (3, 4):
+    digits = "".join(c * 2 for c in digits)
+  if len(digits) not in (6, 8):
+    return None
+  values = [int(digits[i:i + 2], 16) for i in range(0, len(digits), 2)]
+  return values[0], values[1], values[2], round(values[3] / 255, 3) if len(values) == 4 else 1.0
+
+
+def parse_color(text):
+  text = NAMED.get(text, text)
+  if text[0] == "#":
+    return parse_hex(text)
+  name, _, body = text.partition("(")
+  parts = re.split(r"[\s,/]+", body.rstrip(")").strip())
+  if len(parts) not in (3, 4):
+    return None
+  try:
+    number = lambda part, whole: float(part[:-1]) / 100 * whole if part.endswith("%") else float(part)
+    alpha = number(parts[3], 1) if len(parts) == 4 else 1.0
+    if name.startswith("rgb"):
+      return (*(number(part, 255) for part in parts[:3]), round(alpha, 3))
+    hue = float(parts[0].removesuffix("deg")) % 360
+    sat, light = number(parts[1], 1), number(parts[2], 1)
+  except ValueError:
+    return None
+  span = sat * min(light, 1 - light)
+  channel = lambda n: 255 * (light - span * max(-1, min((n + hue / 30) % 12 - 3, 9 - (n + hue / 30) % 12, 1)))
+  return channel(0), channel(8), channel(4), round(alpha, 3)
+
+
+def oklch(red, green, blue):
+  r, g, b = (linear(value / 255) for value in (red, green, blue))
+  l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+  m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+  s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+  a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+  b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+  return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360
+
+
+def ramp(lightness):
+  for (low, start), (high, end) in zip(RAMP, RAMP[1:]):
+    if lightness <= high:
+      return start + (end - start) * (lightness - low) / (high - low)
+  return 100
+
+
+# Which variable stands in for a color. `role` is how the declaration uses it:
+# a "fill" sits under text, a "text" color has to stay readable.
+def variable(red, green, blue, role):
+  lightness, chroma, hue = oklch(red, green, blue)
+  if chroma < 0.045 or (lightness < 0.3 and chroma < 0.06) or (lightness > 0.93 and chroma < 0.08):
+    step = ramp(lightness)
+    if role in ("text", "icon") and lightness > 0.447:
+      step = max(step, 50)
+    # A gray panel halfway to the foreground leaves no room for text on it.
+    if role == "fill" and 24 < step < 50:
+      step = 24
+    return f"n{round(step / 2) * 2}"
+  name = next(name for limit, name in HUES if hue <= limit)
+  if role in ("text", "icon"):
+    return f"{name}-text"
+  if lightness < 0.33:
+    return f"{name}-dim"
+  if lightness < 0.45:
+    return f"{name}-low"
+  return f"{name}-fill" if role == "fill" else name
+
+
+def recolor(value, role):
+  def swap(match):
+    text = match.group(0)
+    color = parse_color(text)
+    if color is None or color[3] == 0:
+      return text
+    name, alpha = variable(*color[:3], role), color[3]
+    # Steam also fades text to rank it, which leaves too little of a theme's
+    # own foreground: the order stays, the faintest starts higher.
+    if role == "text" and 0.2 <= alpha < 1 and (name.endswith("text") or int(name[1:]) >= 50):
+      alpha = round(0.6 + (alpha - 0.2) / 2, 3)
+    reference = f"var(--om-{name},{text if color[3] == 1 else '#%02x%02x%02x' % tuple(min(255, max(0, round(c))) for c in color[:3])})"
+    return reference if alpha == 1 else f"rgb(from {reference} r g b/{alpha:g})"
+  return COLOR.sub(swap, value)
+
+
+def role_of(prop):
+  if prop.startswith("--"):
+    # Steam's own scales run from page shades to text shades; 9 is the solid fill.
+    scale = re.fullmatch(r"--color-[a-z]+-(\d+)", prop)
+    if scale:
+      return "text" if int(scale.group(1)) > 10 else "fill"
+    if prop.endswith(("text-color", "placeholder-color")):
+      return "text"
+    return "fill" if re.search(r"background|-bg|bg-", prop) else "line"
+  if prop.startswith("background"):
+    return "fill"
+  return {"color": "text", "-webkit-text-fill-color": "text", "fill": "icon"}.get(prop, "line")
+
+
+# So do gradients: one that only shades a single color becomes that color, and
+# the blue light Steam pours over its pages goes. A fade to transparent, a
+# pattern, and a glow that means something (unread, in voice) stay.
+def flatten_gradient(match):
+  kind, body = match.groups()
+  colors = [parse_color(text) for text in COLOR.findall(body.replace("transparent", "#0000"))]
+  if "var(" in body or len(colors) < 2 or None in colors:
+    return match.group(0)
+  names = [variable(*color[:3], "line") for color in colors]
+  families = {"n" if re.fullmatch(r"n\d+", name) else name.split("-")[0] for name, color in zip(names, colors) if color[3]}
+  alphas = [color[3] for color in colors]
+  if min(alphas) >= 0.7 and len(families) == 1:
+    pick = min(colors, key=lambda color: oklch(*color[:3])[0]) if families == {"n"} else max(colors, key=lambda color: color[3])
+  elif kind == "radial" and min(alphas) >= 0.7 and families <= {"n", "accent"}:
+    pick = colors[-1]
+  elif kind == "radial" and min(alphas) == 0 and max(alphas) <= 0.7 and families <= {"n", "accent"}:
+    pick = (0, 0, 0, 0)
+  else:
+    return match.group(0)
+  # Still a gradient, because a plain color is only allowed in the last layer.
+  solid = css_hex(pick[:3]) if pick[3] == 1 else "rgb({:g} {:g} {:g}/{:g})".format(*pick)
+  return f"linear-gradient({solid},{solid})"
+
+
+# Omarchy is flat: drop shadows go, and only rings (no offset, no blur) and
+# inset lines stay.
+def flatten_shadow(value):
+  kept = []
+  for shadow in re.split(r",(?![^()]*\))", value):
+    lengths = re.findall(r"(?<![\w.#(,])-?\d*\.?\d+(?:px|em|rem)?(?![\w.%])", re.sub(r"\([^()]*\)|#\w+", "", shadow))
+    if len(lengths) < 2 or all(float(re.match(r"-?[\d.]+", length).group(0)) == 0 for length in lengths[:3]):
+      kept.append(shadow)
+  return ",".join(kept) or "none"
+
+
+# Neutral glows in a filter go too; a colored one marks Big Picture's focus.
+def flatten_filter(value, backdrop=False, faded=False):
+  def swap(match):
+    color = COLOR.search(match.group(0))
+    parsed = parse_color(color.group(0)) if color else None
+    return "" if parsed and oklch(*parsed[:3])[1] < 0.045 else match.group(0)
+  value = DROP_SHADOW.sub(swap, value)
+  # Artwork is darkened to sit behind light text; a light theme has dark text,
+  # so there it is not. Where Steam does not fade it, it is too bright in both.
+  if "blur(" in value:
+    if not backdrop and any(float(radius) >= 10 for radius in re.findall(r"blur\((\d*\.?\d+)px\)", value)):
+      value += f" opacity(calc({'1 - .85' if faded else '.2 - .05'}*var(--om-light,0)))"
+    value = BRIGHTNESS.sub(lambda m: f"brightness(max({float(m.group(1)) / (100 if m.group(2) else 1):g},var(--om-light,0)))"
+                           if float(m.group(1)) < (100 if m.group(2) else 1) else m.group(0), value)
+  return value.strip() or "none"
+
+
+# `text` is what the block says about the color of its text: "dark", "light" or
+# "" when it does not. `tint` is the theme color its background is in, if any.
+# `faded` and `hover` say whether it sets an opacity, and is for a pointed-at
+# element.
+def rewrite_declaration(match, text="", tint="", faded=False, hover=False):
+  space, prop, colon, value = match.groups()
+  lower = prop.lower()
+  # A mask only uses a color's alpha, a color picker has to show the colors
+  # themselves, and a gradient as a background-color is a mistake of Steam's
+  # that browsers ignore until it holds a variable.
+  if "mask" in lower or "--colorpicker" in value or ("#0ff" in value and "#f0f" in value) or (lower == "background-color" and "gradient(" in value):
+    return match.group(0)
+  important = "!important" if "!important" in value else ""
+  bare = value.replace("!important", "").strip()
+  if lower.endswith("filter"):
+    bare = flatten_filter(bare, "backdrop" in lower, faded)
+  elif lower in ("background", "background-image"):
+    bare = GRADIENT.sub(flatten_gradient, bare)
+  elif (lower in ("box-shadow", "text-shadow") or re.match("--.*shadow", lower)) and "var(" not in bare:
+    bare = "none" if lower == "text-shadow" else flatten_shadow(bare)
+  elif (lower.endswith("radius") or re.match("--.*radius", lower)) and not lower.endswith("full"):
+    bare = RADIUS.sub(lambda m: m.group(0) if float(m.group(1)) == 0 else f"var(--om-radius,{m.group(0)})", bare)
+  elif lower in ("font-family", "--font-family") and not re.match(r"var\(|inherit|initial|unset", bare):
+    bare = f"var(--om-font,{bare})"
+  elif lower == "font" and "Motiva Sans" in bare:
+    bare = re.sub(r"(['\"]?)Motiva Sans\1", "var(--om-font,Motiva Sans)", bare, count=1)
+  role = role_of(lower)
+  if role == "fill" and text == "dark":
+    role = "line"
+  value = recolor(bare, role)
+  if lower == "color" and tint and text == "dark":
+    value = GRAY.sub(f"var(--om-{tint}-on,", value)
+  elif lower == "color" and tint:
+    # Pale on solid in Steam; in one theme color the two would run together.
+    value = HUE_TEXT.sub("var(--om-n100,", value)
+  elif role == "fill" and text == "light":
+    # A thin veil over what is behind it is not what the text is read against.
+    value = GRAY_FILL.sub(lambda m: m.group(0) if m.group(3) and float(m.group(3)) < 0.4 else f"var(--om-n{min(36, int(m.group(1)))},{m.group(2)}", value)
+  if role == "fill" and hover:
+    # Steam's two shades of a color are one here, so pointing at it needs its own.
+    value = HUE_FILL.sub(lambda m: f"color-mix(in srgb,{m.group(0)} 80%,var(--om-n0,#000))", value)
+  return f"{space}{prop}{colon}{value}{important}"
+
+
+def text_of(block):
+  match = TEXT_COLOR.search(block)
+  color = parse_color(match.group(1)) if match else None
+  if not color:
+    return ""
+  lightness = oklch(*color[:3])[0]
+  return "dark" if lightness < 0.35 else "light" if lightness > 0.75 else ""
+
+
+def tint_of(block):
+  for value in BACKGROUND.findall(block):
+    for color in map(parse_color, COLOR.findall(value)):
+      if color and color[3] >= 0.4:
+        name = variable(*color[:3], "line")
+        if name in ACCENTS or name.endswith("-low"):
+          return name.removesuffix("-low")
+  return ""
+
+
+# Selectors whose text is always dark, so a solid set on them in another rule
+# is known to sit under dark text.
+def dark_selectors(text):
+  seen = {}
+  for selectors, block in re.findall(r"([^{}]+)(\{[^{}]*\})", text):
+    tone = text_of(block)
+    if tone:
+      for selector in selectors.split(","):
+        seen.setdefault(selector.strip(), set()).add(tone)
+  return {selector for selector, tones in seen.items() if tones == {"dark"}}
+
+
+TEXT_COLOR = re.compile(r"[{;]\s*color\s*:\s*(#[0-9a-fA-F]{3,8}|black|white)\s*[;}!]")
+BACKGROUND = re.compile(r"[{;]\s*background(?:-color|-image)?\s*:([^;}]*)")
+FADED = re.compile(r"[{;]\s*opacity\s*:\s*0?\.\d")
+HOVER = re.compile(r":hover|\.gpfocus(?![\w-])")
+HUE_FILL = re.compile(r"(?<!from )var\(--om-[a-z]+-fill,(?:[^()]|\([^()]*\))*\)")
+HUE_TEXT = re.compile(r"var\(--om-[a-z]+-text,")
+GRAY = re.compile(r"var\(--om-n(\d+),")
+GRAY_FILL = re.compile(r"var\(--om-n(\d+),((?:[^()]|\([^()]*\))*\)(?: r g b/([\d.]+))?)")
+GRADIENT = re.compile(r"(?<![\w-])(linear|radial)-gradient\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)")
+DROP_SHADOW = re.compile(r"drop-shadow\((?:[^()]|\([^()]*\))*\)")
+BRIGHTNESS = re.compile(r"brightness\((\d*\.?\d+)(%?)\)")
+
+# Where Steam strips the box off a field, as in the library's search and shelf
+# titles, the frame steam.css draws has to go too.
+FIELD = re.compile(r"\.(?:_DialogInputContainer|DialogDropDown|DialogTextInputBase)(?![\w-])")
+BOXLESS = re.compile(r"[{;]\s*background(?:-color)?\s*:\s*(?:0 0|none|unset|transparent|#0000)\s*[;}]")
+
+
+def rewrite(source):
+  held = []
+
+  def hold(match):
+    # The dark grid behind the sign-in pages, in a client that is flat.
+    if "client_login_bg_grid" in match.group(0):
+      return "none"
+    held.append(match.group(0))
+    return f"\x01{len(held) - 1}\x02"
+
+  # A comment would hide the declaration after it.
+  text = OPAQUE.sub(hold, COMMENT.sub(r"\1", source))
+
+  always_dark = dark_selectors(text)
+  selector = ""
+
+  # A solid with dark text on it keeps its full strength, so a background has
+  # to see the text color beside it.
+  def segment(match):
+    nonlocal selector
+    end = "}" if text[match.end():match.end() + 1] == "}" else ""
+    body = match.group(0) + end
+    tone = text_of(body)
+    if not tone and all(part.strip().split(":")[0] in always_dark for part in selector.split(",")):
+      tone = "dark"
+    tint = tint_of(body)
+    faded = FADED.search(body)
+    hover = HOVER.search(selector)
+    boxless = FIELD.search(selector) and BOXLESS.search(body)
+    selector = re.split("[{};]", match.group(0))[-1]
+    body = DECLARATION.sub(lambda declaration: rewrite_declaration(declaration, tone, tint, faded, hover), body)
+    if boxless:
+      body = "{background-color:transparent!important;box-shadow:none!important;" + body[1:]
+    return body[:len(body) - len(end)]
+
+  text = SEGMENT.sub(segment, text)
+  return re.sub("\x01(\\d+)\x02", lambda match: held[int(match.group(1))], text)
+
+
+def luminance(color):
+  r, g, b = (linear(value / 255) for value in color)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(one, two):
+  light, dark = sorted((luminance(one), luminance(two)), reverse=True)
+  return (light + 0.05) / (dark + 0.05)
+
+
+def mix(one, two, amount):
+  return tuple(round(a + (b - a) * amount) for a, b in zip(one, two))
+
+
+def css_hex(color):
+  return "#%02x%02x%02x" % tuple(min(255, max(0, round(channel))) for channel in color)
+
+
+# Corners follow Hyprland's live rounding, as the shell's do.
+def corner_radius():
+  instance = [] if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else ["--instance", "0"]
+  try:
+    result = subprocess.run(["hyprctl", *instance, "-j", "getoption", "decoration:rounding"], capture_output=True, text=True, timeout=3)
+    return max(0, int(json.loads(result.stdout)["int"]))
+  except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+    return 0
+
+
+# Monospace runs wider than Steam's own font, so the faces are scaled to fit
+# the widths Steam lays its text out for.
+def font_faces():
+  faces = []
+  family = subprocess.run(["omarchy-font-current"], capture_output=True, text=True).stdout.strip() or "monospace"
+  for weight, span in (("regular", "100 500"), ("bold", "600 900")):
+    names = subprocess.run(["fc-match", "-f", "%{postscriptname}\n%{fullname[0]}", f"{family}:{weight}"], capture_output=True, text=True).stdout.split("\n")
+    sources = ",".join(f"local({json.dumps(name)})" for name in names if name)
+    if sources:
+      faces.append(f'@font-face{{font-family:"Omarchy";font-weight:{span};size-adjust:92%;src:{sources}}}')
+  return "\n".join(faces), f'"Omarchy",{json.dumps(family)},monospace'
+
+
+# No specificity, so any rule of Steam's still wins. Masks only use the shape.
+def drawings():
+  rules = []
+  for color in DRAWN:
+    name = variable(*parse_color(color)[:3], "text")
+    for attribute in ("fill", "stroke"):
+      rules.append(f':where(svg,svg :not(mask,mask *)):where([{attribute}="{color}" i]){{{attribute}:var(--om-{name})}}')
+  return "\n".join(rules)
+
+
+# The theme's colors, with Omarchy filling in those it leaves out.
+def theme():
+  listed = subprocess.run(["omarchy-theme-color", "--all"], capture_output=True, text=True).stdout
+  colors = dict(line.split("\t", 1) for line in listed.splitlines() if "\t" in line)
+
+  def fill(match):
+    name, *mixed = match.group(1).split()
+    if name != "mix":
+      return colors.get(name, "")
+    start, end = (parse_color(colors.get(key, "") or "#") for key in mixed[:2])
+    return css_hex(mix(start[:3], end[:3], float(mixed[2].rstrip("%")) / 100)) if start and end else ""
+  return re.sub(r"\{\{ (.+?) \}\}", fill, (HERE / "steam.css.tpl").read_text())
+
+
+# The variables the rewritten stylesheets read, worked out from the theme.
+def palette(theme_css):
+  found = {name: parse_color(value.strip()) for name, value in re.findall(r"--omarchy-([a-z]+)\s*:\s*(#[0-9a-fA-F]+|(?:rgb|hsl)a?\([^)]*\))\s*;", theme_css)}
+  if not all(found.get(name) for name in ("background", "foreground", *ACCENTS)):
+    return None
+  colors = {name: color[:3] for name, color in found.items() if color}
+  gray = oklch(*colors["accent"])[1] < 0.045
+  background, foreground = colors["background"], colors["foreground"]
+  lines = []
+  for step in range(0, 101, 2):
+    amount = step / 100
+    # The upper half is text: 3:1 for the faintest, 4.5:1 from Steam's body
+    # gray up, as far as the theme's own foreground goes.
+    while step >= 50 and amount < 1 and contrast(mix(background, foreground, amount), background) < min(4.5, 3 + (step - 50) / 14 * 1.5):
+      amount = min(1, amount + 0.01)
+    lines.append(f"--om-n{step}:{css_hex(mix(background, foreground, amount))}")
+  for name in ACCENTS:
+    color = colors[name]
+    # The strongest tint the theme's text can still be read on.
+    strength = next((step / 100 for step in range(100, 20, -5) if contrast(mix(background, color, step / 100), foreground) >= 4.5), 0.25)
+    # And how far it has to move toward the foreground to be read itself.
+    panel = mix(background, foreground, 0.08)
+    # A gray accent has no hue to tell it apart, only being the brightest.
+    ink = 1 if name == "accent" and gray else next((step / 100 for step in range(0, 100, 5) if contrast(mix(color, foreground, step / 100), panel) >= 4.5), 1)
+    over = max(background, foreground, key=lambda other: contrast(other, color))
+    lines += [f"--om-{name}:{css_hex(color)}", f"--om-{name}-on:{css_hex(over)}", f"--om-{name}-text:{css_hex(mix(color, foreground, ink))}", f"--om-{name}-fill:{css_hex(mix(background, color, strength))}",
+              f"--om-{name}-low:{css_hex(mix(background, color, min(strength, 0.35)))}", f"--om-{name}-dim:{css_hex(mix(background, color, min(strength, 0.18)))}"]
+  faces, family = font_faces()
+  radius = corner_radius()
+  scheme = "light" if luminance(background) > luminance(foreground) else "dark"
+  return f"{faces}\n:root{{color-scheme:{scheme};--om-light:{int(scheme == "light")};--om-gray:{int(gray)};--om-radius:{radius}px;--om-font:{family};{';'.join(lines)}}}\n{drawings()}\n{theme_css}"
+
+
+def write(path, data, like=None):
+  if isinstance(data, str):
+    data = data.encode()
+  if path.exists() and path.read_bytes() == data:
+    return False
+  temporary = path.with_name(f".{path.name}.omarchy")
+  temporary.write_bytes(data)
+  if like:
+    os.chmod(temporary, like.st_mode)
+    os.utime(temporary, ns=(like.st_atime_ns, like.st_mtime_ns))
+  temporary.replace(path)
+  return True
+
+
+# What Steam says it installed: size and CRC of every file. A file is only
+# replaced while it is exactly the one Steam shipped, so a half-written update
+# or another theme's patch is left alone.
+def manifests():
+  return sorted((path.stat().st_mtime_ns, path) for path in (STEAM / "package").glob("*.installed"))
+
+
+def shipped():
+  files = {}
+  # One for each part of the client, and one left behind by each older kind of it.
+  for _, path in manifests():
+    for line in path.read_text(errors="replace").splitlines():
+      match = re.fullmatch(r"(?:steamui/((?:css/[^/,]+\.css)|index\.html)|(steamrt\w+/steamwebhelper\.sh)),(\d+);\d+;(\d+)", line)
+      if match:
+        files[match.group(1) or f"../{match.group(2)}"] = (int(match.group(3)), int(match.group(4)))
+  return files
+
+
+def ours(data):
+  return data.startswith(STUB.encode()) or INDEX_PATCH.encode() in data or (BROWSER + BROWSER_FLAG).encode() in data
+
+
+def original(name):
+  return ORIGINALS / name.removeprefix("../")
+
+
+# The kept original only stands in for a file we replaced ourselves: anything
+# else there belongs to an update in progress, or to someone else.
+def pristine(name, expected):
+  path = UI / name
+  if path.is_file() and ours(path.read_bytes()):
+    path = original(name)
+  if path.is_file():
+    data = path.read_bytes()
+    if (len(data), zlib.crc32(data)) == expected:
+      return data, path.stat()
+  return None, None
+
+
+def keep_original(name, data, stat):
+  path = original(name)
+  path.parent.mkdir(parents=True, exist_ok=True)
+  write(path, data, stat)
+
+
+def patch_index(data):
+  html = re.sub(r">\s+<", "><", data.decode()).strip()
+  html = html.replace("<script type=\"module\"", INDEX_PATCH + "<script type=\"module\"", 1)
+  # The preloads only save a moment at startup; drop them to make room.
+  while len(html.encode()) > len(data):
+    html, count = re.subn(r'<link rel="modulepreload"[^>]*>', "", html, count=1)
+    if not count:
+      return None
+  return html.encode() if INDEX_PATCH in html else None
+
+
+# The script that starts Steam's browser. It is a different one on ARM, so only
+# what does nothing for the browser is dropped to make room for the option.
+def patch_browser(data):
+  script = data.decode()
+  if script.count(BROWSER) != 1:
+    return None
+  script = script.replace(BROWSER, BROWSER + BROWSER_FLAG).replace('DIR="$(dirname "$0")"\ncd "${DIR}"\n', 'cd "${0%/*}"\n')
+  lines = [line for line in script.split("\n") if line.strip() and not re.match(r"\s*(?:echo |set -eu$)", line)]
+  patched = "\n".join(lines).encode()
+  return patched if len(patched) <= len(data) else None
+
+
+# Before the launcher names it: Steam's browser stops to complain when the
+# extension it is started with is missing.
+def install_pages(steam_css):
+  PAGES.mkdir(exist_ok=True)
+  for path in (HERE / "pages").iterdir():
+    write(PAGES / path.name, path.read_bytes())
+  write(PAGES / "omarchy.css", steam_css)
+
+
+def install():
+  files = shipped()
+  # Someone else's theme owns a page that is neither Steam's nor ours.
+  if "index.html" not in files or pristine("index.html", files["index.html"])[0] is None:
+    return False
+  # The page first: Steam may be starting right after an update.
+  for name, expected in sorted(files.items(), key=lambda item: item[0] != "index.html"):
+    data, stat = pristine(name, expected)
+    if data is None:
+      continue
+    if name == "index.html":
+      replacement = patch_index(data)
+      if replacement is None:
+        print("Skipping Steam theme: its page has changed too much to patch.", file=sys.stderr)
+        return False
+    elif name.endswith(".sh"):
+      replacement = patch_browser(data)
+      if replacement is None:
+        continue
+    elif data.count(b".KeyTheme_") > 100:
+      # The on-screen keyboard's skins, which people pick for their looks.
+      continue
+    else:
+      copy = CSS / f"omarchy~{Path(name).stem.removeprefix('chunk~')}.css"
+      marker = f"/*{FORMAT} {expected[1]}*/"
+      if not copy.is_file() or not copy.open(errors="replace").readline().startswith(marker):
+        write(copy, f"{marker}\n{rewrite(data.decode())}")
+      replacement = f'@import"{copy.name}";'.encode()
+      if len(replacement) > len(data):
+        continue
+    keep_original(name, data, stat)
+    write(UI / name, replacement.ljust(len(data), b"\n"), stat)
+  return True
+
+
+def restore():
+  for path in ORIGINALS.rglob("*"):
+    if path.is_file():
+      name = path.relative_to(ORIGINALS)
+      target = STEAM / name if path.suffix == ".sh" else UI / name
+      current = target.read_bytes() if target.is_file() else b""
+      # Only undo our own patch; a newer file belongs to a Steam update.
+      if ours(current):
+        write(target, path.read_bytes(), path.stat())
+  shutil.rmtree(ORIGINALS, ignore_errors=True)
+  shutil.rmtree(PAGES, ignore_errors=True)
+  for path in (*CSS.glob("omarchy*.css"), UI / "omarchy.js"):
+    path.unlink(missing_ok=True)
+
+
+# Tell a running Steam to load the new palette. One that started before its
+# page was patched has nothing listening, and picks the theme up next start.
+def retint():
+  pid_file = HOME / ".steam/steam.pid"
+  try:
+    started = pid_file.stat().st_mtime
+    program = Path(os.readlink(f"/proc/{int(pid_file.read_text())}/exe"))
+    # The file outlives Steam, and its number may belong to anything by now.
+    if program.name != "steam" or started < (UI / "index.html").stat().st_ctime:
+      return
+    subprocess.run([program, "-ifrunning", "steam://omarchy/retint"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+  except (OSError, ValueError, subprocess.TimeoutExpired):
+    pass
+
+
+# A Steam update puts its own stylesheets back, then restarts Steam. Its
+# package folder changes once they are in place, so they are patched again from
+# there. It changes for every file of an update, which is more often than
+# systemd lets a unit start before giving up on it.
+def watch():
+  for name in FILES:
+    source = HERE / name
+    for path in source.rglob("*") if source.is_dir() else [source]:
+      if path.is_file():
+        target = COPY / path.relative_to(HERE)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write(target, path.read_bytes(), path.stat())
+  subprocess.run(["systemctl", "--user", "stop", f"{UNIT}.path"], stderr=subprocess.DEVNULL)
+  subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={UNIT}",
+                  *(f"--path-property=PathChanged={path}" for path in (STEAM / "package", CURRENT, CONFIG / "shell.json")),
+                  "--property=StartLimitIntervalSec=0",
+                  *(f"--setenv={name}={os.environ[name]}" for name in ("PATH", "OMARCHY_PATH", "XDG_DATA_HOME") if name in os.environ),
+                  COPY / "steam-theme", "sync"])
+
+
+# Omarchy lists the plugins that are on in shell.json. One it is still writing
+# says nothing.
+def enabled():
+  if not (CONFIG / "plugins" / PLUGIN).is_dir():
+    return False
+  try:
+    plugins = json.loads((CONFIG / "shell.json").read_text()).get("plugins") or []
+  except (OSError, ValueError, AttributeError):
+    return True
+  return any((entry.get("id") if isinstance(entry, dict) else entry) == PLUGIN for entry in plugins)
+
+
+def stop():
+  subprocess.run(["systemctl", "--user", "stop", f"{UNIT}.path"], stderr=subprocess.DEVNULL)
+  if UI.is_dir():
+    restore()
+  shutil.rmtree(COPY, ignore_errors=True)
+
+
+def apply():
+  steam_css = palette(theme())
+  if steam_css is None:
+    print("Skipping Steam: the theme's colors could not be read.", file=sys.stderr)
+    return False
+  install_pages(steam_css)
+  if not install():
+    return False
+  write(UI / "omarchy.js", (HERE / "client.js").read_bytes())
+  return write(CSS / "omarchy.css", steam_css)
+
+
+# What a run depends on. systemd does not start a unit again for a change it saw
+# while the unit ran, so a run ends by looking whether any of it moved on.
+def seen():
+  colors = CURRENT / "theme/colors.toml"
+  stat = colors.stat() if colors.exists() else None
+  return manifests(), stat and (stat.st_ino, stat.st_mtime_ns), enabled()
+
+
+def main():
+  command = sys.argv[1] if len(sys.argv) == 2 else ""
+  if command not in ("start", "sync", "stop"):
+    sys.exit("Usage: steam-theme start|sync|stop")
+  if command == "start":
+    watch()
+  lock = open(Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "omarchy-theme-set.lock", "a")
+  while True:
+    # Omarchy holds this while it switches themes, so the colors read here are
+    # all from one theme.
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    before = seen()
+    if command == "stop" or (command == "sync" and not before[2]):
+      stop()
+      return
+    changed = UI.is_dir() and apply()
+    fcntl.flock(lock, fcntl.LOCK_UN)
+    if changed:
+      retint()
+    if seen() == before:
+      return
+
+
+if __name__ == "__main__":
+  main()

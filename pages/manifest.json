@@ -1,0 +1,73 @@
+{
+  "manifest_version": 3,
+  "name": "Omarchy theme",
+  "version": "1",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.steampowered.com/*",
+        "https://steamcommunity.com/*"
+      ],
+      "exclude_matches": [
+        "https://login.steampowered.com/*",
+        "https://checkout.steampowered.com/*",
+        "https://store.steampowered.com/login*",
+        "https://store.steampowered.com/join*",
+        "https://store.steampowered.com/checkout*",
+        "https://store.steampowered.com/paypal*",
+        "https://steamcommunity.com/login*",
+        "https://steamcommunity.com/openid/login*",
+        "https://help.steampowered.com/*/login*"
+      ],
+      "js": [
+        "rewrite.js",
+        "pages.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    },
+    {
+      "matches": [
+        "https://*.steampowered.com/*",
+        "https://steamcommunity.com/*"
+      ],
+      "exclude_matches": [
+        "https://login.steampowered.com/*",
+        "https://checkout.steampowered.com/*",
+        "https://store.steampowered.com/login*",
+        "https://store.steampowered.com/join*",
+        "https://store.steampowered.com/checkout*",
+        "https://store.steampowered.com/paypal*",
+        "https://steamcommunity.com/login*",
+        "https://steamcommunity.com/openid/login*",
+        "https://help.steampowered.com/*/login*"
+      ],
+      "js": [
+        "relay.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "matches": [
+        "https://*.steampowered.com/*",
+        "https://steamcommunity.com/*"
+      ],
+      "resources": [
+        "omarchy.css",
+        "pages.css"
+      ]
+    }
+  ],
+  "background": {
+    "service_worker": "stylesheets.js"
+  },
+  "host_permissions": [
+    "https://*.steamstatic.com/*",
+    "https://*.steampowered.com/*",
+    "https://steamcommunity.com/*"
+  ]
+}
