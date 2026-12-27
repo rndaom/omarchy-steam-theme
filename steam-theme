@@ -41,7 +41,7 @@ FILES = ("steam-theme", "steam.css.tpl", "client.js", "pages")
 
 # Bump when the rewriting below changes, so existing copies are made again, and
 # the version in pages/manifest.json for the pages' copies.
-FORMAT = 1
+FORMAT = 2
 STUB = '@import"omarchy~'
 BROWSER = 'steamwebhelper "$@"'
 BROWSER_FLAG = " --load-extension=../omarchy"
@@ -258,6 +258,9 @@ def rewrite_declaration(match, text="", tint="", faded=False, hover=False):
     bare = f"var(--om-font,{bare})"
   elif lower == "font" and "Motiva Sans" in bare:
     bare = re.sub(r"(['\"]?)Motiva Sans\1", "var(--om-font,Motiva Sans)", bare, count=1)
+  elif lower == "color":
+    # Step 10 of a named color is a solid to put text on, step 11 the text.
+    bare = re.sub(r"(--color-[a-z]+)-10\b", r"\1-11", bare)
   role = role_of(lower)
   if role == "fill" and text == "dark":
     role = "line"

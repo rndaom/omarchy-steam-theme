@@ -1,5 +1,5 @@
-/* What Steam's store and community pages draw with pictures, which the
-   rewriting cannot recolor. omarchy.css has the variables. */
+/* What Steam's web pages draw with pictures, which the rewriting cannot
+   recolor. omarchy.css has the variables. */
 html, body.v6 { background-color: var(--om-n0) !important; }
 
 /* Blue light behind headers, fields and the support pages. */
@@ -13,6 +13,14 @@ body.v6[class*="help"], body.v6:has(.help_wizard_button),
 .help_wizard_arrow_right { background-image: none !important; }
 .gradientbg { background-image: none !important; border-bottom: 1px solid var(--om-n18) !important; }
 .apphub_CardContentType:not(.guide) { background: var(--om-n8) !important; }
+
+/* Signing in, creating an account and paying: the wall of games behind the form,
+   the arrow under the current step, and the Points Shop banner. */
+body.joinsteam, body.login .page_content, #loginIPTModal .modal_box { background-image: none !important; }
+#loginIPTModal .modal_box { background-color: var(--om-n4) !important; }
+.cart_tab_left_on { background: var(--om-accent-fill) !important; clip-path: polygon(calc(50% - 8px) 0, calc(50% + 8px) 0, 50% 8px); }
+.cart_tab_right_on { background-image: none !important; }
+.checkout_steam_rewards_banner, .cart_rewards_banner_box_content { background: var(--om-n8) !important; border: 1px solid var(--om-n18) !important; box-shadow: none !important; }
 
 /* The card beside a pointed-at game, which is light in some places and dark in
    others. */
@@ -38,10 +46,13 @@ body.v6[class*="help"], body.v6:has(.help_wizard_button),
 .workshopAppsRow .appNew::after { content: "NEW"; display: block; padding: 2px 6px; border-radius: var(--om-radius); background: var(--om-accent); color: var(--om-accent-on); font-size: 10px; line-height: 14px; }
 
 /* Small light or blue icons: gray, and dark in a light theme. */
-.category_icon, .platform_img, .ico16, .forum_topic_icon, .reward_btn_icon, .appHubIconHolder, .filterselect_arrow, .searchAppImage,
+.auth_icon, .cart_tab_spacer, [id$="auth_buttonset_waiting"], .category_icon, .platform_img, .ico16, .forum_topic_icon, .reward_btn_icon, .appHubIconHolder, .filterselect_arrow, .searchAppImage,
 img:is([src*="/images/skin_1/"], [src*="searchbox_workshop_submit"], [src*="/images/v5/"], [src*="/images/v6/ico"], [src*="/images/ico/"]) {
   filter: grayscale(1) invert(var(--om-light)) !important;
 }
+
+/* The blue ring around the logo while a page waits. */
+.SteamLogoThrobber img { filter: grayscale(1) invert(var(--om-light)) !important; }
 
 /* Colored ones that mean something lose their color with a gray accent only. */
 .search_review_summary, .user_reviews_summary_bar,

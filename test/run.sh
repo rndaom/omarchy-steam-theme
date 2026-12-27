@@ -60,7 +60,7 @@ cat >"$test_dir/shipped/index.html" <<'HTML'
 </html>
 HTML
 cat >"$test_dir/shipped/css/chunk~aaaaaaaaaa.css" <<'CSS'
-@font-face{font-family:Motiva Sans;src:url(/fonts/a.ttf)}.a:hover{color:#ffffff;background:#0e141b;border-radius:3px;&.b{color:#1a9fff80}}.c\"{background:#1a9fff;box-shadow:0 2px 8px #000;font-family:Motiva Sans,sans-serif}.d{content:"#ffffff";color:#000;background:#1a9fff;mask-image:linear-gradient(#000,#0000)}.f ._DialogInputContainer{color:#fff;background:0 0}.g ._DialogInputContainer{background:#0e141b}.h{color:#ffff00;background:#da9500}.i{color:#000}.i:hover{background:#1a9fff}.j{color:#ffffff52;background:#ffffff52}.k{background:radial-gradient(#1a9fffbb 0%,#1a9fff 100%)}.l{background:linear-gradient(#0e141b,#0000)}.k:hover{background:#47bfff}
+@font-face{font-family:Motiva Sans;src:url(/fonts/a.ttf)}.a:hover{color:#ffffff;background:#0e141b;border-radius:3px;&.b{color:#1a9fff80}}.c\"{background:#1a9fff;box-shadow:0 2px 8px #000;font-family:Motiva Sans,sans-serif}.d{content:"#ffffff";color:#000;background:#1a9fff;mask-image:linear-gradient(#000,#0000)}.f ._DialogInputContainer{color:#fff;background:0 0}.g ._DialogInputContainer{background:#0e141b}.h{color:#ffff00;background:#da9500}.i{color:#000}.i:hover{background:#1a9fff}.j{color:#ffffff52;background:#ffffff52}.k{background:radial-gradient(#1a9fffbb 0%,#1a9fff 100%)}.l{background:linear-gradient(#0e141b,#0000)}.k:hover{background:#47bfff}.m{color:var(--color-blue-10)}.m:hover{background:var(--color-blue-10)}
 CSS
 printf '.e{color:#fff}/* long enough to hold the import */' >"$test_dir/shipped/css/chunk~bbbbbbbbbb.css"
 
@@ -132,6 +132,7 @@ expect 'color:rgb(from var(--om-accent-text,#1a9fff) r g b/0.751)' "faded text i
 expect '.j{color:rgb(from var(--om-n100,#ffffff) r g b/0.661);background:rgb(from var(--om-n100,#ffffff) r g b/0.322)}' "only text is lifted, a translucent background keeps its alpha"
 expect '.k{background:linear-gradient(var(--om-accent-fill,#1a9fff),var(--om-accent-fill,#1a9fff))}' "a gradient that shades one color becomes that color"
 expect '.k:hover{background:color-mix(in srgb,var(--om-accent-fill,#47bfff) 80%,var(--om-n0,#000))}' "a solid still changes when it is pointed at"
+expect '.m{color:var(--color-blue-11)}.m:hover{background:var(--color-blue-10)}' "text in a named color takes its text step, a solid keeps its own"
 expect '.l{background:linear-gradient(var(--om-n0,#0e141b),#0000)}' "a fade to transparent stays"
 expect '.c\"{background:var(--om-accent-fill,#1a9fff);box-shadow:none;font-family:var(--om-font,Motiva Sans,sans-serif)}' "a rule after an escaped quote is themed and flat"
 expect '.d{content:"#ffffff";color:var(--om-accent-on,#000);background:var(--om-accent,#1a9fff);mask-image:linear-gradient(#000,#0000)}' "a solid under dark text stays strong, and text and masks stay as they are"

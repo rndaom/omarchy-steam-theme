@@ -176,6 +176,7 @@ const rewriteSteamCss = (() => {
     else if ((lower.endsWith("radius") || /^--.*radius/.test(lower)) && !lower.endsWith("full")) bare = bare.replace(RADIUS, (length, amount) => Number(amount) === 0 ? length : `var(--om-radius,${length})`)
     else if ((lower === "font-family" || lower === "--font-family") && !/^(?:var\(|inherit|initial|unset)/.test(bare)) bare = `var(--om-font,${bare})`
     else if (lower === "font" && bare.includes("Motiva Sans")) bare = bare.replace(/(['"]?)Motiva Sans\1/, "var(--om-font,Motiva Sans)")
+    else if (lower === "color") bare = bare.replace(/(--color-[a-z]+)-10\b/g, "$1-11")
     let role = roleOf(lower)
     if (role === "fill" && text === "dark") role = "line"
     value = recolor(bare, role)
