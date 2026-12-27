@@ -13,7 +13,7 @@ It covers the library, downloads, friends, settings, dialogs, menus and Big Pict
 ## Setup
 
 ```bash
-omarchy plugin add <this repo> --enable
+omarchy plugin add https://github.com/rndaom/omarchy-steam-theme.git --enable
 ```
 
 Restart Steam once afterwards. To turn it off, run this and restart Steam again:
