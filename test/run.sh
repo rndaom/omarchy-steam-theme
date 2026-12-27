@@ -30,9 +30,13 @@ colors="$test_dir/colors"
 printf '%s\t%s\n' background '#101010' foreground '#f0f0f0' accent '#3366ff' red '#ff0000' orange '#ff8800' yellow '#ffff00' \
   green '#00ff00' cyan '#00ffff' magenta '#ff00ff' selection '#333333' bright_foreground '#ffffff' >"$colors"
 printf '#!/bin/bash\ncat "%s"\n' "$colors" >"$test_dir/bin/omarchy-theme-color"
-for command in systemctl systemd-run; do
-  printf '#!/bin/bash\necho "%s $*" >>"%s/units"\n' "$command" "$test_dir" >"$test_dir/bin/$command"
-done
+cat >"$test_dir/bin/systemctl" <<EOF
+#!/bin/bash
+[[ \$* != *is-active* ]] || { [[ -e $test_dir/watching ]]; exit; }
+echo "systemctl \$*" >>"$test_dir/units"
+[[ \$* != *.path ]] || rm -f "$test_dir/watching"
+EOF
+printf '#!/bin/bash\necho "systemd-run $*" >>"%s/units"\ntouch "%s/watching"\n' "$test_dir" "$test_dir" >"$test_dir/bin/systemd-run"
 printf '#!/bin/bash\necho monospace\n' >"$test_dir/bin/omarchy-font-current"
 printf '#!/bin/bash\necho "{\\"int\\": 0}"\n' >"$test_dir/bin/hyprctl"
 chmod +x "$test_dir/bin/"*
@@ -156,6 +160,8 @@ touch "$test_dir/before"
 run
 [[ -z $(find "$ui" "$steam"/{omarchy,steamrt64,steamrtarm64} -type f -newer "$test_dir/before") ]] || fail "a second run writes nothing"
 pass "a second run writes nothing"
+[[ $(grep -c "^systemd-run" "$test_dir/units") == 1 ]] || fail "a watcher that is running is left alone"
+pass "a watcher that is running is left alone"
 
 cp "$colors" "$test_dir/colors.whole"
 sed -i '/^accent/d' "$colors"

@@ -631,7 +631,11 @@ def watch():
         target = COPY / path.relative_to(HERE)
         target.parent.mkdir(parents=True, exist_ok=True)
         write(target, path.read_bytes(), path.stat())
-  subprocess.run(["systemctl", "--user", "stop", f"{UNIT}.path"], stderr=subprocess.DEVNULL)
+  # A watcher that is already there stays: systemd refuses to make another while
+  # the sync it started is still running.
+  if subprocess.run(["systemctl", "--user", "--quiet", "is-active", f"{UNIT}.path"]).returncode == 0:
+    return
+  subprocess.run(["systemctl", "--user", "stop", f"{UNIT}.service"], stderr=subprocess.DEVNULL)
   subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={UNIT}",
                   *(f"--path-property=PathChanged={path}" for path in (STEAM / "package", CURRENT, CONFIG / "shell.json")),
                   "--property=StartLimitIntervalSec=0",
@@ -682,13 +686,13 @@ def main():
   command = sys.argv[1] if len(sys.argv) == 2 else ""
   if command not in ("start", "sync", "stop"):
     sys.exit("Usage: steam-theme start|sync|stop")
-  if command == "start":
-    watch()
   lock = open(Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "omarchy-theme-set.lock", "a")
   while True:
     # Omarchy holds this while it switches themes, so the colors read here are
     # all from one theme.
     fcntl.flock(lock, fcntl.LOCK_EX)
+    if command == "start":
+      watch()
     before = seen()
     if command == "stop" or (command == "sync" and not before[2]):
       stop()
