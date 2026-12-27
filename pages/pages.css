@@ -4,9 +4,11 @@ html, body.v6 { background-color: var(--om-n0) !important; }
 
 /* Blue light behind headers, fields and the support pages. */
 body.v6[class*="help"], body.v6:has(.help_wizard_button),
-.page_header_ctn, .discussionSearchTextContainer, .rightbox_list_selection_background,
+.page_header_ctn, .discussionSearchTextContainer, .searchTextContainer, .searchApps, .detailBox, .primary_panel, .rightbox_list_selection_background,
 .apphub_HeaderBottomBG, .home_tab_bg, .group_content, .group_content_rule { background-image: none !important; }
-.discussionSearchTextContainer { background-color: var(--om-n4) !important; box-shadow: inset 0 0 0 1px var(--om-n40) !important; }
+.discussionSearchTextContainer, .searchTextContainer, .searchApps { background-color: var(--om-n4) !important; box-shadow: inset 0 0 0 1px var(--om-n40) !important; }
+.discussionSearchTextContainer::before { background: var(--om-n18) !important; }
+.detailBox { box-shadow: inset 0 1px var(--om-n18) !important; }
 .rightbox_list_selection_background { background-color: var(--om-n18) !important; }
 .help_wizard_arrow_right { background-image: none !important; }
 .gradientbg { background-image: none !important; border-bottom: 1px solid var(--om-n18) !important; }
@@ -21,7 +23,7 @@ body.v6[class*="help"], body.v6:has(.help_wizard_button),
 .hover_arrow_left, .hover_arrow_right, .emoticon_hover_arrow { visibility: hidden !important; }
 
 /* Small light or blue icons: gray, and dark in a light theme. */
-.category_icon, .platform_img, .ico16, .forum_topic_icon, .reward_btn_icon, .appHubIconHolder, .filterselect_arrow,
+.category_icon, .platform_img, .ico16, .forum_topic_icon, .reward_btn_icon, .appHubIconHolder, .filterselect_arrow, .searchAppImage,
 img:is([src*="/images/skin_1/"], [src*="searchbox_workshop_submit"], [src*="/images/v5/"], [src*="/images/v6/ico"], [src*="/images/ico/"]) {
   filter: grayscale(1) invert(var(--om-light)) !important;
 }
