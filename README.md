@@ -23,7 +23,7 @@ Steam in the colors, corners and font of your Omarchy theme. Switch themes while
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/library.webp" alt="Steam library in Tokyo Night"><br><b>Library</b> · Tokyo Night</td>
+    <td width="50%"><img src="preview.webp" alt="Steam library in Tokyo Night"><br><b>Library</b> · Tokyo Night</td>
     <td width="50%"><img src="assets/store.webp" alt="Steam store page in Afterglow"><br><b>Store</b> · Afterglow</td>
   </tr>
   <tr>
