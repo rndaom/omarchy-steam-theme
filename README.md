@@ -6,7 +6,7 @@
   <a href="#install">Install</a> ·
   <a href="#before-you-install">Before you install</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="https://github.com/rndaom/omarchy-steam-theme/releases/latest">Video with sound</a>
+  <a href="https://github.com/rndaom/omarchy-steam-theme/releases/tag/v1.0.0">Video with sound</a>
 </p>
 
 Steam in the colors, corners and font of your Omarchy theme. Switch themes while Steam is open and it changes with the rest of the desktop, in light and dark themes alike.
